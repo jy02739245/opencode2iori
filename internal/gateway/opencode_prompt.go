@@ -12,8 +12,8 @@ import (
 // The free tier accepts only agent-shaped requests, and its abuse checks expect
 // the system prompt the official CLI sends. These assets are the CLI's own
 // wording: the v1 text for /zen (OpenCode 1.x tool names) and the v2 text for
-// /inference and /zen/go (OpenCode 2.x tool names). The v2 file is the v1 file
-// with the tool names the 2.x CLI uses.
+// /inference and /zen/go (OpenCode 2.4.1). Client-specific Code Mode catalogs
+// remain in the client's instructions rather than advertising gateway tools.
 //
 //go:embed opencode_prompt_v1.txt
 var opencodePromptV1 string
@@ -21,9 +21,14 @@ var opencodePromptV1 string
 //go:embed opencode_prompt_v2.txt
 var opencodePromptV2 string
 
+//go:embed opencode_skills_v2.txt
+var opencodeSkillsV2 string
+
 // opencodePromptMarker identifies a body that already carries the official CLI
 // system prompt, so a client that sends it itself is left alone.
 const opencodePromptMarker = "You are opencode, an interactive CLI tool"
+
+const opencodePromptV2Marker = "You are an AI agent running in OpenCode, a coding agent harness."
 
 // opencodeSkills is the built-in skill listing the CLI appends after its
 // environment block. It is static, so it is part of the injected prompt.
@@ -41,10 +46,26 @@ Use the skill tool to load a skill when a task matches its description.
 // prompt. Only values supplied for this request describe the client; missing
 // facts remain unknown without inspecting or describing the gateway's host.
 func opencodeEnvironment(model string, environment *config.PromptEnvironmentConfig) string {
-	apiModel := strings.TrimSpace(strings.TrimPrefix(model, "opencode/"))
-	if apiModel == "" {
-		apiModel = "unknown"
+	apiModel := opencodeModelID(model)
+	lines := []string{
+		"You are powered by the model named " + apiModel + ". The exact model ID is opencode/" + apiModel,
+		"Here is some useful information about the environment you are running in:",
+		"<env>",
 	}
+	lines = append(lines, opencodeEnvironmentFields(environment)...)
+	lines = append(lines, "  Today's date: "+time.Now().UTC().Format("Mon Jan 02 2006"), "</env>")
+	return strings.Join(lines, "\n")
+}
+
+func opencodeModelID(model string) string {
+	model = strings.TrimSpace(strings.TrimPrefix(model, "opencode/"))
+	if model == "" {
+		return "unknown"
+	}
+	return model
+}
+
+func opencodeEnvironmentFields(environment *config.PromptEnvironmentConfig) []string {
 	directory, workspace, platform, gitRepo := "unknown", "unknown", "unknown", "unknown"
 	if environment != nil {
 		if environment.WorkingDirectory != "" {
@@ -63,27 +84,26 @@ func opencodeEnvironment(model string, environment *config.PromptEnvironmentConf
 			}
 		}
 	}
-	return strings.Join([]string{
-		"You are powered by the model named " + apiModel + ". The exact model ID is opencode/" + apiModel,
-		"Here is some useful information about the environment you are running in:",
-		"<env>",
+	return []string{
 		"  Working directory: " + directory,
 		"  Workspace root folder: " + workspace,
 		"  Is directory a git repo: " + gitRepo,
 		"  Platform: " + platform,
-		"  Today's date: " + time.Now().UTC().Format("Mon Jan 02 2006"),
-		"</env>",
-	}, "\n")
+	}
 }
 
 // opencodeSystemPrompt assembles the full CLI system prompt for model and the
 // upstream generation's tool naming.
 func opencodeSystemPrompt(model string, v1 bool, environment *config.PromptEnvironmentConfig) string {
-	base := opencodePromptV2
 	if v1 {
-		base = opencodePromptV1
+		return opencodePromptV1 + opencodeEnvironment(model, environment) + "\n" + opencodeSkills
 	}
-	return base + opencodeEnvironment(model, environment) + "\n" + opencodeSkills
+	apiModel := opencodeModelID(model)
+	return opencodePromptV2 + "\n# Your Model\n- Name: " + apiModel +
+		"\n- Provider ID: opencode\n- Model ID: " + apiModel + "\n\n" +
+		opencodeSkillsV2 + "\nToday's date: " + time.Now().UTC().Format("Mon Jan 02 2006") +
+		"\n\nHere is some useful information about the environment you are running in:\n<env>\n" +
+		strings.Join(opencodeEnvironmentFields(environment), "\n") + "\n</env>"
 }
 
 // injectOfficialPrompt prepends the official CLI system prompt to a shaped
@@ -222,7 +242,7 @@ func textFragments(value any) []string {
 // the marker.
 func carriesOpenCodePrompt(value any) bool {
 	for _, part := range textFragments(value) {
-		if strings.Contains(part, opencodePromptMarker) {
+		if strings.Contains(part, opencodePromptMarker) || strings.Contains(part, opencodePromptV2Marker) {
 			return true
 		}
 	}

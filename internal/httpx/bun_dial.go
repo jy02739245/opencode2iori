@@ -32,7 +32,7 @@ func (err *ProxyConnectError) Error() string {
 }
 
 // bunClientHello returns the ClientHello of Bun's fetch, captured from Bun
-// 1.4.3. Bun links its own BoringSSL, so the hello is the same on every
+// OpenCode 2.4.1's Bun 1.4.4. Bun links its own BoringSSL, so it is the same on every
 // platform: JA4 t13d1713h1, no GREASE, no padding, http/1.1 as the only ALPN
 // protocol and X25519MLKEM768 as the first key share. uTLS keeps handshake
 // state in the extensions, so every connection needs a fresh spec.
@@ -78,6 +78,8 @@ func bunClientHello() *utls.ClientHelloSpec {
 				utls.PKCS1WithSHA384,
 				utls.PSSWithSHA512,
 				utls.PKCS1WithSHA512,
+				utls.Ed25519,
+				utls.ECDSAWithP521AndSHA512,
 				utls.PKCS1WithSHA1,
 			}},
 			&utls.SCTExtension{},

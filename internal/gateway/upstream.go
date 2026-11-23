@@ -751,8 +751,8 @@ func prepareAnonymousBody(body []byte, protocol wire.Protocol, v1 bool, environm
 	return encoded, renames
 }
 
-// v2CompletionLimit is the max_completion_tokens a 2.x client puts on every
-// chat body, so the free tier always sees the same ceiling.
+// v2CompletionLimit is the 2.x client's fallback output limit, also used by
+// deepseek-v4.1-flash-free. Explicit client limits still take precedence.
 const v2CompletionLimit = 32000
 
 // ensureV2CompletionLimit adds the client's own max_completion_tokens when the
@@ -1439,6 +1439,11 @@ func setV2Headers(header http.Header, protocol wire.Protocol, ids identity.Reque
 	header.Set("x-opencode-session-id", childSession)
 	header.Set("User-Agent", httpx.V2UserAgent())
 	header.Set("x-opencode-project", projectID(ids.Project))
+	traceID := strings.TrimPrefix(identity.RandomID("trace", 16), "trace_")
+	spanID := strings.TrimPrefix(identity.RandomID("span", 8), "span_")
+	parentSpanID := strings.TrimPrefix(identity.RandomID("span", 8), "span_")
+	header.Set("traceparent", "00-"+traceID+"-"+spanID+"-01")
+	header.Set("b3", traceID+"-"+spanID+"-1-"+parentSpanID)
 	if protocol == wire.Anthropic {
 		header.Set("anthropic-beta", "interleaved-thinking-2025-05-14")
 	}

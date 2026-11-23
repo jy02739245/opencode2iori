@@ -32,8 +32,8 @@ type opencodeToolDefinition struct {
 // because Go maps do not preserve it. Tool order is not validated upstream, but
 // keeping the captured order makes the wire body stable.
 var v2OfficialToolOrder = []string{
-	"edit", "execute", "glob", "grep", "question", "read", "shell",
-	"skill", "subagent", "webfetch", "websearch", "write", "patch",
+	"edit", "generate_image", "generate_video", "glob", "grep", "question", "read",
+	"shell", "skill", "subagent", "webfetch", "websearch", "write", "execute",
 }
 
 var (
@@ -235,7 +235,7 @@ func v2ShellDescription(base, platform string) string {
 	case "win32", "windows":
 		return strings.Replace(base, "on Linux using bash", "on Windows using powershell", 1)
 	case "darwin":
-		return strings.Replace(base, "on Linux using bash", "on macOS using bash", 1)
+		return strings.Replace(base, "on Linux using bash", "on macOS using zsh", 1)
 	case "linux":
 		return base
 	default:
