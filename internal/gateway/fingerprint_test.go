@@ -1,8 +1,11 @@
 package gateway
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"reflect"
 	"regexp"
@@ -48,10 +51,10 @@ func TestOfficialPromptRecognition(t *testing.T) {
 	}
 }
 
-func TestV241ToolContracts(t *testing.T) {
+func TestV243ToolContracts(t *testing.T) {
 	wantOrder := []string{"edit", "generate_image", "generate_video", "glob", "grep", "question", "read", "shell", "skill", "subagent", "webfetch", "websearch", "write", "execute"}
 	if !reflect.DeepEqual(officialToolNames(false), wantOrder) {
-		t.Fatalf("tool order differs from the 2.4.1 capture: %v", officialToolNames(false))
+		t.Fatalf("tool order differs from the 2.4.3 capture: %v", officialToolNames(false))
 	}
 	for _, name := range wantOrder {
 		definition, ok := officialToolDefinition(name, false)
@@ -70,6 +73,10 @@ func TestV241ToolContracts(t *testing.T) {
 	subagent, _ := officialToolDefinition("subagent", false)
 	if _, exists := subagent.Parameters["properties"].(map[string]any)["background"]; exists {
 		t.Fatal("subagent retained the removed background parameter")
+	}
+	execute, _ := officialToolDefinition("execute", false)
+	if !strings.Contains(execute.Description, "Each call is a fresh program; nothing carries over from earlier calls.") {
+		t.Fatal("execute description lacks the 2.4.3 fresh-program note")
 	}
 	shell := officialTool(wire.Chat, "shell", false, "darwin")["function"].(map[string]any)
 	if !strings.Contains(shell["description"].(string), "on macOS using zsh") {
@@ -112,7 +119,7 @@ func TestV2TraceHeaders(t *testing.T) {
 		if trace == nil || b3 == nil || trace[1] != b3[1] || trace[2] != b3[2] {
 			t.Fatalf("%s: inconsistent W3C/B3 tracing headers: %v", protocol, req.Header)
 		}
-		if req.UserAgent() != "opencode/latest/2.4.1/cli" {
+		if req.UserAgent() != "opencode/latest/2.4.3/cli" {
 			t.Fatalf("outdated v2 User-Agent: %s", req.UserAgent())
 		}
 		if req.Header.Get("x-opencode-session") != ids.Session || req.Header.Get("x-opencode-request") != "" {
@@ -122,6 +129,45 @@ func TestV2TraceHeaders(t *testing.T) {
 		setV2Headers(other, protocol, ids)
 		if other.Get("traceparent") == req.Header.Get("traceparent") {
 			t.Fatal("separate upstream attempts reused a trace span")
+		}
+	}
+}
+
+func TestV2GzipBody(t *testing.T) {
+	ids := identity.RequestIDs{Session: "ses_df6620b34ffexlt70EMKHXmB8i", Project: strings.Repeat("a", 40)}
+	body := []byte(`{"model":"fixture"}`)
+	req, err := upstreamRequest(context.Background(), "https://opencode.ai/inference", wire.Chat, body, ids, "public")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := req.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("v2 Content-Encoding = %q", got)
+	}
+	compressed, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Body.Close()
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader.Close()
+	if !bytes.Equal(plain, body) {
+		t.Fatalf("gzip round trip = %s", plain)
+	}
+
+	for _, baseURL := range []string{"https://proxy.example/inference", "https://opencode.ai/zen"} {
+		req, err := upstreamRequest(context.Background(), baseURL, wire.Chat, body, ids, "public")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := req.Header.Get("Content-Encoding"); got != "" {
+			t.Fatalf("%s: Content-Encoding = %q", baseURL, got)
 		}
 	}
 }

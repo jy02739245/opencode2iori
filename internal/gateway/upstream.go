@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1347,21 +1348,36 @@ func (g *Gateway) recordUpstreamAttempt(ctx context.Context, route models.Route,
 // endpoints on a v2 lane gain beta=true, matching the 2.x client; the 1.x lane
 // keeps its shape. key is sent as x-api-key (with anthropic-version) on the
 // Anthropic protocol and as a Bearer token on every other one; the anonymous
-// lane passes anonymousZenKey.
+// lane passes anonymousZenKey. The 2.4.3 client gzips model bodies sent to
+// OpenCode's own hosts, so those requests carry Content-Encoding: gzip.
 func upstreamRequest(ctx context.Context, baseURL string, protocol wire.Protocol, body []byte, ids identity.RequestIDs, key string) (*http.Request, error) {
+	v1 := models.IsV1Upstream(baseURL)
 	endpoint := strings.TrimRight(baseURL, "/") + wire.Path(protocol)
-	if !models.IsV1Upstream(baseURL) {
+	if !v1 {
 		endpoint = strings.TrimRight(baseURL, "/") + v2EndpointPath(baseURL, protocol)
 	}
-	if protocol == wire.Anthropic && !models.IsV1Upstream(baseURL) {
+	if protocol == wire.Anthropic && !v1 {
 		endpoint = withAnthropicBeta(endpoint)
+	}
+	// 2.4.3 compresses model request bodies for OpenCode's own hosts. Custom
+	// base URLs and the v1 lane keep plain JSON.
+	encoded := !v1 && isOpencodeHost(baseURL)
+	if encoded {
+		compressed, err := gzipBody(body)
+		if err != nil {
+			return nil, err
+		}
+		body = compressed
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if models.IsV1Upstream(baseURL) {
+	if encoded {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
+	if v1 {
 		setV1Headers(req.Header, protocol, body, ids)
 	} else {
 		setV2Headers(req.Header, protocol, ids)
@@ -1376,6 +1392,39 @@ func upstreamRequest(ctx context.Context, baseURL string, protocol wire.Protocol
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	return req, nil
+}
+
+// isOpencodeHost reports whether baseURL is an HTTPS OpenCode endpoint. The
+// 2.4.3 client compresses request bodies only for its own hosts, not for a
+// custom proxy or a plain-HTTP test server.
+func isOpencodeHost(baseURL string) bool {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "opencode.ai" || strings.HasSuffix(host, ".opencode.ai")
+}
+
+// gzipBody compresses a v2 model request body the way the 2.4.3 client does:
+// gzip at the default level, or level 1 above 2 MiB.
+func gzipBody(body []byte) ([]byte, error) {
+	level := gzip.DefaultCompression
+	if len(body) > 2*1024*1024 {
+		level = gzip.BestSpeed
+	}
+	var buf bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&buf, level)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := writer.Write(body); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // v2EndpointPath returns the route a 2.1 client posts to on a v2 origin. The

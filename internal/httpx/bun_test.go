@@ -12,12 +12,13 @@ import (
 	"time"
 )
 
-func TestBunRequestHeadMatchesV241Capture(t *testing.T) {
+func TestBunRequestHeadMatchesV243Capture(t *testing.T) {
 	body := []byte(`{"model":"fixture"}`)
 	req, _ := http.NewRequest(http.MethodPost, "https://opencode.ai/inference/openai/v1/chat/completions", nil)
 	for name, value := range map[string]string{
-		"Authorization": "Bearer public", "Content-Type": "application/json", "User-Agent": "opencode/latest/2.4.1/cli",
-		"b3": "trace-span-1-parent", "traceparent": "00-trace-span-01", "x-opencode-client": "cli", "x-opencode-project": "project",
+		"Authorization": "Bearer public", "Content-Encoding": "gzip", "Content-Type": "application/json",
+		"User-Agent": "opencode/latest/2.4.3/cli",
+		"b3":         "trace-span-1-parent", "traceparent": "00-trace-span-01", "x-opencode-client": "cli", "x-opencode-project": "project",
 		"x-opencode-session": "session", "x-opencode-session-id": "session", "x-session-affinity": "session", "X-Session-Id": "session",
 		"Content-Length": "999", "Host": "ignored.example", "Accept": "*/*",
 	} {
@@ -28,7 +29,7 @@ func TestBunRequestHeadMatchesV241Capture(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "POST /inference/openai/v1/chat/completions HTTP/1.1\r\n" +
-		"Authorization: Bearer public\r\nContent-Type: application/json\r\nUser-Agent: opencode/latest/2.4.1/cli\r\n" +
+		"Authorization: Bearer public\r\nContent-Encoding: gzip\r\nContent-Type: application/json\r\nUser-Agent: opencode/latest/2.4.3/cli\r\n" +
 		"b3: trace-span-1-parent\r\ntraceparent: 00-trace-span-01\r\nx-opencode-client: cli\r\nx-opencode-project: project\r\n" +
 		"x-opencode-session: session\r\nx-opencode-session-id: session\r\nx-session-affinity: session\r\nx-session-id: session\r\n" +
 		"Connection: keep-alive\r\nAccept: */*\r\nHost: opencode.ai\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nContent-Length: 19\r\n\r\n"
@@ -37,7 +38,7 @@ func TestBunRequestHeadMatchesV241Capture(t *testing.T) {
 	}
 }
 
-func TestBunTLSFingerprintMatchesV241Capture(t *testing.T) {
+func TestBunTLSFingerprintMatchesV243Capture(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

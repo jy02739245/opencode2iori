@@ -12,7 +12,7 @@ import (
 // The free tier accepts only agent-shaped requests, and its abuse checks expect
 // the system prompt the official CLI sends. These assets are the CLI's own
 // wording: the v1 text for /zen (OpenCode 1.x tool names) and the v2 text for
-// /inference and /zen/go (OpenCode 2.4.1). Client-specific Code Mode catalogs
+// /inference and /zen/go (OpenCode 2.4.3). Client-specific Code Mode catalogs
 // remain in the client's instructions rather than advertising gateway tools.
 //
 //go:embed opencode_prompt_v1.txt
