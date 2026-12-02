@@ -510,7 +510,7 @@ func (g *Gateway) handleInference(external wire.Protocol) http.HandlerFunc {
 					resumer = &gatewayStreamResumer{
 						g: g, requestCtx: requestCtx, clientCtx: r.Context(), streamState: streamState,
 						continuationTimeout: time.Duration(g.cfg.Retry.StreamResumeTimeout) * time.Second,
-						route:               upstreamRoute, ids: ids, zenBody: bodies[config.TierZen],
+						route:               upstreamRoute, publicModel: publicModel, ids: ids, zenBody: bodies[config.TierZen],
 					}
 				}
 				usage, usageReported, err = wire.ForwardStreamResumable(r.Context(), streamWriter, streamBody, upstreamRoute.Protocol, publicModel, resumer, g.cfg.Retry.StreamResumeMaxAttempts)

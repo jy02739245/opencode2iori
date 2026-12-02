@@ -55,6 +55,7 @@ type gatewayStreamResumer struct {
 	streamState         *anonymousStreamState
 	continuationTimeout time.Duration
 	route               models.Route
+	publicModel         string
 	ids                 identity.RequestIDs
 	zenBody             []byte
 	attemptOffset       int
@@ -91,6 +92,7 @@ func (resumer *gatewayStreamResumer) ResumeSegment(partial, reasoning string) (i
 	}
 	resumer.releaseFailedStream()
 	ctx, cancelClient := context.WithCancelCause(context.WithoutCancel(resumer.requestCtx))
+	ctx = withProxySessionRetry(ctx)
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, resumer.continuationTimeout, context.DeadlineExceeded)
 	stopClient := context.AfterFunc(resumer.clientCtx, func() { cancelClient(resumer.clientCtx.Err()) })
 	cleanup := func() {
@@ -140,7 +142,8 @@ func (resumer *gatewayStreamResumer) ResumeSegment(partial, reasoning string) (i
 	if resumer.g.logger != nil {
 		resumer.g.logger.Info("anonymous stream continued", "component", "stream", "event", "stream_continued", "request_id", resumer.ids.Request, "model", resumer.route.ID, "attempts", resumer.attemptOffset)
 	}
-	reader := wire.RenameStreamReader(io.MultiReader(bytes.NewReader(prefix), buffered), wire.Chat, requestShapeFrom(ctx).renames)
+	resumed := wire.RenameStreamReader(io.MultiReader(bytes.NewReader(prefix), buffered), wire.Chat, requestShapeFrom(ctx).renames)
+	reader := wire.RenameStreamModel(resumed, resumer.route.ID, resumer.publicModel)
 	return &continuationBody{Reader: reader, body: response.Body, cleanup: cleanup}, nil
 }
 
