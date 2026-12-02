@@ -526,6 +526,59 @@ func TestCapabilityAliasBindsExecCommand(t *testing.T) {
 	}
 }
 
+func TestCapabilityAliasBindsHermesTerminal(t *testing.T) {
+	schema := map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"command":    map[string]any{"type": "string"},
+			"workdir":    map[string]any{"type": "string"},
+			"timeout":    map[string]any{"type": "integer"},
+			"background": map[string]any{"type": "boolean"},
+		},
+		"required": []any{"command"},
+	}
+	for _, v1 := range []bool{false, true} {
+		official := "shell"
+		if v1 {
+			official = "bash"
+		}
+		for _, protocol := range []wire.Protocol{wire.Chat, wire.Responses, wire.Anthropic} {
+			payload := map[string]any{"tools": []any{adapterTool(protocol, "terminal", schema)}}
+			renames, changed := renameAndCompleteTools(payload, protocol, v1, "darwin")
+			if !changed {
+				t.Fatalf("%s v1=%v: request was not shaped", protocol, v1)
+			}
+			if !v1 {
+				hidden := hiddenOfficialTools([]string{"terminal"}, v1)
+				for _, name := range []string{"read", "write", "edit", "patch"} {
+					if !hidden[name] {
+						t.Fatalf("%s: official %q must be hidden for a terminal client", protocol, name)
+					}
+				}
+			}
+			if !renames.Keep(official) {
+				t.Fatalf("%s v1=%v: official %q must stay executable", protocol, v1, official)
+			}
+			if clientName, _ := renames.Official(official); clientName != "terminal" {
+				t.Fatalf("%s v1=%v: official name bound to %q, want terminal", protocol, v1, clientName)
+			}
+			if client, _ := renames.Resolve(official); client != "terminal" {
+				t.Fatalf("%s v1=%v: official name restored to %q, want terminal", protocol, v1, client)
+			}
+			// The official shell timeout is milliseconds; the client's is seconds,
+			// so it is dropped rather than forwarded with the wrong unit.
+			converted, adapted := renames.ToClientArguments(official, map[string]any{
+				"command": "ls", "workdir": "/tmp", "timeout": 120000, "background": true,
+			})
+			want := map[string]any{"command": "ls", "workdir": "/tmp", "background": true}
+			if !adapted || !reflect.DeepEqual(converted, want) {
+				t.Fatalf("%s v1=%v: arguments = %#v, adapted=%v; want %#v", protocol, v1, converted, adapted, want)
+			}
+		}
+	}
+}
+
 func TestUnexecutableOfficialCallIsDropped(t *testing.T) {
 	payload := map[string]any{"tools": []any{adapterTool(wire.Chat, "exec_command", map[string]any{
 		"type": "object", "additionalProperties": false,

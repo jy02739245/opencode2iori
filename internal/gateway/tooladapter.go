@@ -32,6 +32,10 @@ func clientAdapterName(name string) (toolAdapterSpec, bool) {
 // official name) would be a call the client cannot execute.
 var capabilityAliases = map[string]struct{ v1, v2 string }{
 	"exec_command": {v1: "bash", v2: "shell"},
+	// Hermes names its shell tool "terminal"; binding it lets the model's
+	// official shell calls reach the client and hides official file tools the
+	// client cannot run (see hiddenOfficialTools).
+	"terminal": {v1: "bash", v2: "shell"},
 }
 
 // capabilityToolDefinition returns the official contract a client tool takes
@@ -66,6 +70,18 @@ func capabilityToolDefinition(entry map[string]any, protocol wire.Protocol, v1 b
 		if _, hasCommand := clientProps["command"]; !hasCommand {
 			spec.fields["command"] = "cmd"
 		}
+	}
+	// Hermes's terminal timeout is in seconds while the official shell's is in
+	// milliseconds. Drop it so the client default applies instead of waiting
+	// 1000x longer than the model asked.
+	if strings.EqualFold(name, "terminal") {
+		kept := make(map[string]any, len(clientProps))
+		for field, schema := range clientProps {
+			if field != "timeout" {
+				kept[field] = schema
+			}
+		}
+		spec.clientSchema = map[string]any{"type": "object", "properties": kept, "additionalProperties": false}
 	}
 	return name, spec, true
 }
