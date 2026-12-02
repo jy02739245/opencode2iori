@@ -212,8 +212,14 @@ func hiddenOfficialTools(declaredNames []string, v1 bool) map[string]bool {
 	for _, name := range declaredNames {
 		lower := strings.ToLower(name)
 		declared[lower] = true
-		if alias, ok := capabilityAliases[lower]; ok && alias.v2 == "shell" {
-			command = true
+		if alias, ok := capabilityAliases[lower]; ok {
+			if alias.v2 == "shell" {
+				command = true
+			}
+			// A capability alias makes the official tool executable too.
+			if alias.v2 != "" {
+				declared[alias.v2] = true
+			}
 		}
 	}
 	if !command {
@@ -224,6 +230,11 @@ func hiddenOfficialTools(declaredNames []string, v1 bool) map[string]bool {
 		if !declared[name] {
 			hidden[name] = true
 		}
+	}
+	// search_files covers file search through its own contract; the official
+	// glob cannot be bound to it, so it stays a dead end unless declared.
+	if declared["search_files"] && !declared["glob"] {
+		hidden["glob"] = true
 	}
 	return hidden
 }

@@ -579,6 +579,92 @@ func TestCapabilityAliasBindsHermesTerminal(t *testing.T) {
 	}
 }
 
+func TestCapabilityAliasBindsHermesFileTools(t *testing.T) {
+	cases := []struct {
+		client    string
+		official  string
+		schema    map[string]any
+		arguments map[string]any
+		want      map[string]any
+		v1        bool
+	}{
+		{
+			client: "read_file", official: "read", v1: true,
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer"}, "limit": map[string]any{"type": "integer"},
+			}, "required": []any{"path"}},
+			arguments: map[string]any{"path": "a.txt", "offset": 1, "limit": 20},
+			want:      map[string]any{"path": "a.txt", "offset": 1, "limit": 20},
+		},
+		{
+			client: "write_file", official: "write", v1: true,
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"},
+			}, "required": []any{"path", "content"}},
+			arguments: map[string]any{"path": "a.txt", "content": "new"},
+			want:      map[string]any{"path": "a.txt", "content": "new"},
+		},
+		{
+			client: "patch", official: "edit", v1: true,
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "old_string": map[string]any{"type": "string"},
+				"new_string": map[string]any{"type": "string"}, "replace_all": map[string]any{"type": "boolean"},
+			}, "required": []any{"path", "old_string", "new_string"}},
+			arguments: map[string]any{"path": "a.txt", "oldString": "old", "newString": "new", "replaceAll": true},
+			want:      map[string]any{"path": "a.txt", "old_string": "old", "new_string": "new", "replace_all": true},
+		},
+		{
+			client: "execute_code", official: "execute",
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"code": map[string]any{"type": "string"}, "reset": map[string]any{"type": "boolean"},
+			}, "required": []any{"code"}},
+			arguments: map[string]any{"code": "print(1)"},
+			want:      map[string]any{"code": "print(1)"},
+		},
+		{
+			client: "skill_view", official: "skill", v1: true,
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"name": map[string]any{"type": "string"}, "file_path": map[string]any{"type": "string"},
+			}, "required": []any{"name"}},
+			arguments: map[string]any{"id": "ponytail"},
+			want:      map[string]any{"name": "ponytail"},
+		},
+		{
+			client: "search_files", official: "grep", v1: true,
+			schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"pattern": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"},
+				"file_glob": map[string]any{"type": "string"}, "limit": map[string]any{"type": "integer"},
+			}, "required": []any{"pattern"}},
+			arguments: map[string]any{"pattern": "needle", "path": ".", "include": "*.go", "limit": 10, "literal": true},
+			want:      map[string]any{"pattern": "needle", "path": ".", "file_glob": "*.go", "limit": 10},
+		},
+	}
+	for _, tc := range cases {
+		for _, v1 := range []bool{false, true} {
+			if v1 && !tc.v1 {
+				continue
+			}
+			for _, protocol := range []wire.Protocol{wire.Chat, wire.Responses, wire.Anthropic} {
+				payload := map[string]any{"tools": []any{adapterTool(protocol, tc.client, tc.schema)}}
+				renames, changed := renameAndCompleteTools(payload, protocol, v1, "darwin")
+				if !changed {
+					t.Fatalf("%s %s v1=%v: request was not shaped", protocol, tc.client, v1)
+				}
+				if !renames.Keep(tc.official) {
+					t.Fatalf("%s %s v1=%v: official %q must stay executable", protocol, tc.client, v1, tc.official)
+				}
+				if clientName, _ := renames.Official(tc.official); clientName != tc.client {
+					t.Fatalf("%s %s v1=%v: official name bound to %q, want %q", protocol, tc.client, v1, clientName, tc.client)
+				}
+				converted, _ := renames.ToClientArguments(tc.official, cloneJSONMap(tc.arguments))
+				if !reflect.DeepEqual(converted, cloneJSONMap(tc.want)) {
+					t.Fatalf("%s %s v1=%v: arguments = %#v; want %#v", protocol, tc.client, v1, converted, tc.want)
+				}
+			}
+		}
+	}
+}
+
 func TestUnexecutableOfficialCallIsDropped(t *testing.T) {
 	payload := map[string]any{"tools": []any{adapterTool(wire.Chat, "exec_command", map[string]any{
 		"type": "object", "additionalProperties": false,
@@ -605,6 +691,20 @@ func TestHiddenOfficialTools(t *testing.T) {
 	}
 	if hidden["shell"] || hidden["glob"] || hidden["grep"] {
 		t.Fatalf("shell and search tools must stay published: %#v", hidden)
+	}
+	hidden = hiddenOfficialTools([]string{"terminal", "read_file", "write_file"}, false)
+	if hidden["read"] || hidden["write"] {
+		t.Fatalf("file tools bound to the client must stay published: %#v", hidden)
+	}
+	if !hidden["edit"] {
+		t.Fatal("an unbound file tool must stay hidden")
+	}
+	hidden = hiddenOfficialTools([]string{"terminal", "search_files"}, false)
+	if !hidden["glob"] {
+		t.Fatal("official glob has no executable binding and must be hidden")
+	}
+	if hidden["grep"] {
+		t.Fatal("the official search tool bound to the client must stay published")
 	}
 	hidden = hiddenOfficialTools([]string{"exec_command", "Read"}, false)
 	if hidden["read"] {
