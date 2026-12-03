@@ -692,6 +692,9 @@ func TestHiddenOfficialTools(t *testing.T) {
 	if hidden["shell"] || hidden["glob"] || hidden["grep"] {
 		t.Fatalf("shell and search tools must stay published: %#v", hidden)
 	}
+	if !hidden["websearch"] || !hidden["webfetch"] {
+		t.Fatalf("unbound official web tools must be hidden: %#v", hidden)
+	}
 	hidden = hiddenOfficialTools([]string{"terminal", "read_file", "write_file"}, false)
 	if hidden["read"] || hidden["write"] {
 		t.Fatalf("file tools bound to the client must stay published: %#v", hidden)
@@ -712,6 +715,10 @@ func TestHiddenOfficialTools(t *testing.T) {
 	}
 	if !hidden["edit"] {
 		t.Fatal("undeclared file tools must stay hidden")
+	}
+	hidden = hiddenOfficialTools([]string{"exec_command", "WebSearch", "web_fetch"}, false)
+	if hidden["websearch"] || hidden["webfetch"] {
+		t.Fatalf("declared official web tools must stay published: %#v", hidden)
 	}
 	if hiddenOfficialTools([]string{"Read", "Edit", "Write"}, false) != nil {
 		t.Fatal("a client without a command tool keeps the full official set")

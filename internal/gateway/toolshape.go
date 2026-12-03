@@ -231,6 +231,26 @@ func hiddenOfficialTools(declaredNames []string, v1 bool) map[string]bool {
 			hidden[name] = true
 		}
 	}
+	// The official web tools run inside the OpenCode client, not upstream, so a
+	// chat-only client can only execute them by declaring its own. Publishing
+	// an unbound websearch makes the model call a tool whose call is then
+	// dropped, ending the turn with no output.
+	folded := wire.NewToolRenames()
+	for name := range declared {
+		folded.Add(name, name)
+	}
+	for _, name := range []string{"websearch", "webfetch"} {
+		bound := false
+		for _, candidate := range OfficialToolCandidates(name) {
+			if resolved, _ := folded.Resolve(candidate); declared[strings.ToLower(resolved)] {
+				bound = true
+				break
+			}
+		}
+		if !bound {
+			hidden[name] = true
+		}
+	}
 	// search_files covers file search through its own contract; the official
 	// glob cannot be bound to it, so it stays a dead end unless declared.
 	if declared["search_files"] && !declared["glob"] {
